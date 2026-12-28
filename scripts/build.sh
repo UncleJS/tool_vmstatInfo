@@ -6,15 +6,23 @@ set -euo pipefail
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 usage() { cat <<U
-Usage: scripts/build.sh [-h|--help]
-Builds the image of the recorder and the terminal screen.
+Usage: scripts/build.sh [--update] [-h|--help]
+Builds the image.
+  --update   also fetch the newest base image and system packages (without it, those of the last build are used again)
 U
 }
-only_help "$@"
+options=()
+for arg in "$@"; do
+  case "$arg" in
+    --update) options=(--pull=newer --no-cache) ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
 
 check_prereqs
 limit_cpu
-podman build --cgroup-parent "$BUILD_SLICE" --target runtime -t "$IMAGE" -f Containerfile .
+podman build "${options[@]}" --cgroup-parent "$BUILD_SLICE" --target runtime -t "$IMAGE" -f Containerfile .
 prune_old_images
 log "built $IMAGE"
 warn_if_old

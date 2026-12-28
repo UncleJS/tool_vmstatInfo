@@ -23,7 +23,7 @@ export interface Bucket {
   avg: Values;
   max: Values;
   /** Peaks of sums, which cannot be derived from the peaks of the single columns. */
-  peak: { busy: number; disk: number; swap: number };
+  peak: { busy: number; disk: number; swap: number; tasks: number };
 }
 
 /** Time slots in order; null where nothing was recorded. */

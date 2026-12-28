@@ -5,7 +5,7 @@ import { Box } from 'ink';
 import type { ReactNode } from 'react';
 import type { Snapshot } from '../model.js';
 import type { Proc } from '../procs.js';
-import { COLUMN_HELP } from '../rules.js';
+import { COLUMN_HELP, MIN_SAMPLES } from '../rules.js';
 import { formatDateTime, formatDuration } from '../timefmt.js';
 import { availableKiB, busyOf, type Column, type Finding, type Host, type Sample, type Severity } from '../types.js';
 import type { Row } from './chart.js';
@@ -35,8 +35,10 @@ export interface Layout {
 
 /** How the overview divides the lines between the first two rows and the key help. */
 export function layout(width: number, height: number): Layout {
-  const raw = height < 27 ? 4 : height < 42 ? 7 : 11;
-  const wanted = height < 27 ? 5 : height < 42 ? 10 : 14;
+  // At most one of the two grows per extra line, so a bigger window never shrinks the graphs.
+  const extra = Math.max(0, height - 21);
+  const raw = Math.min(11, 4 + Math.floor(extra / 4));
+  const wanted = Math.min(14, 5 + Math.floor((extra + 1) / 2));
   const graphHeight = Math.max(4, Math.floor((height - 1 - raw - wanted) / 2));
   const graphWidth = Math.floor((width - 2) / 2);
   return {
@@ -70,7 +72,10 @@ export function findingRows(findings: Finding[], procs: Proc[], t: Theme, width:
       { s: `${SIGN[f.severity]} ${f.title}`, bold: true, fg: t.status[f.severity] },
       ...(fits(f) ? [{ s: `  ${f.evidence}` }] : []),
     ]);
-    const d = (details[i] as Row[]).slice(0, Math.max(0, room));
+    const all = details[i] as Row[];
+    const d = all.slice(0, Math.max(0, room));
+    const last = d.at(-1)?.[0];
+    if (last && d.length < all.length) d[d.length - 1] = [{ ...last, s: cut(`${last.s} …`, width) }];
     room -= d.length;
     rows.push(...d);
   });
@@ -101,10 +106,13 @@ export function Overview({ snap, procs, withCommand, width, height }: ScreenProp
   const listWidth = l.processes ? width - l.processes - 2 : width;
   const findings = findingRows(snap.findings, snap.live ? procs : [], t, listWidth, l.list - 1);
   if (findings.length === 0) {
-    findings.push([{ s: current ? 'Nothing unusual in the last minute.' : 'No data to analyse here.', fg: t.muted }]);
+    const text = !current ? 'No data to analyse here.'
+      : snap.recent.length < MIN_SAMPLES ? 'Too few samples in this minute to judge.'
+      : 'Nothing unusual in the last minute.';
+    findings.push([{ s: text, fg: t.muted }]);
   }
   findings.push(...summaryRows(snap.recent, host, t));
-  const axis = timeAxis(series, t, w);
+  const axis = timeAxis(series, snap.endMs, t, w);
   return (
     <Box flexDirection="column" width={width} height={height}>
       <Box columnGap={gap}>
@@ -136,7 +144,7 @@ export function Overview({ snap, procs, withCommand, width, height }: ScreenProp
         )}
       </Box>
       <Lines
-        rows={rawTable({ samples: snap.raw.slice(1 - l.raw), host, baseline: snap.baseline, theme: t, width })}
+        rows={rawTable({ samples: snap.raw.filter((s) => s.t <= snap.endMs).slice(1 - l.raw), host, baseline: snap.baseline, theme: t, width })}
         width={width}
         height={l.raw}
       />
@@ -148,11 +156,15 @@ export function RawScreen({ snap, width, height, column }: ScreenProps & { colum
   const t = useTheme();
   const { name, help } = COLUMN_HELP[column];
   const about = wrap(help, width).slice(0, 2);
+  const room = height - 4;
+  const at = snap.raw.findLastIndex((s) => s.t <= snap.endMs);
+  const first = Math.max(0, at + 1 - room);
   return (
     <Box flexDirection="column" width={width} height={height}>
       <Lines
         rows={rawTable({
-          samples: snap.raw.slice(-(height - 4)), host: snap.host, baseline: snap.baseline, theme: t, width, selected: column,
+          samples: snap.raw.slice(first, first + room), host: snap.host, baseline: snap.baseline, theme: t, width,
+          selected: column, markMs: snap.live ? undefined : snap.raw[at]?.t,
         })}
         width={width}
         height={height - 3}
@@ -213,7 +225,7 @@ const HELP: [string, string][] = [
   ['+  -', 'show a longer or shorter time in the graphs'],
   ['← →', 'move through time (Raw: choose a column)'],
   ['↑ ↓ PgUp PgDn', 'Raw: move through the samples, Events: choose one'],
-  ['Enter', 'Events: show the graphs of that moment'],
+  ['Enter', 'Events: show the graphs of its worst minute'],
   ['Space', 'pause, and continue live'],
   ['l', 'back to live'],
   ['t', 'dark or light'],

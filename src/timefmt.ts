@@ -20,9 +20,9 @@ export function formatDateTime(ms: number): string {
   return `${formatDate(ms)} ${formatTime(ms)}`;
 }
 
-/** For logs: UTC, full ISO 8601. */
+/** For logs: UTC, and it says so. */
 export function formatUtc(ms: number): string {
-  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return `${new Date(ms).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
 }
 
 /** 45 s, 12 min, 3 h 05 min, 2 d 4 h */

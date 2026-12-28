@@ -19,6 +19,8 @@ export interface TableOptions {
   width: number;
   /** Raw tab: the marked column; the table scrolls sideways to keep it visible. */
   selected?: Column | undefined;
+  /** The row of the moment that is looked at. */
+  markMs?: number | undefined;
 }
 
 const text = (s: Sample, c: Column): string => (s[c] === null ? '-' : String(s[c]));
@@ -54,7 +56,8 @@ export function rawTable(o: TableOptions): Row[] {
     });
   }
   const rows = o.samples.map((s): Row => {
-    const row: Row = [{ s: long ? formatDateTime(s.t) : formatTime(s.t), fg: t.muted }];
+    const mark = s.t === o.markMs ? { fg: t.ink, bg: t.selection } : { fg: t.muted };
+    const row: Row = [{ s: long ? formatDateTime(s.t) : formatTime(s.t), ...mark }];
     for (const c of columns) {
       const v = text(s, c);
       const severity = cellSeverity(c, s, o.host, o.baseline);

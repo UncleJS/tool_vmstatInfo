@@ -18,6 +18,6 @@ limit_cpu
 podman build --cgroup-parent "$TEST_SLICE" --target test -t "$TEST_IMAGE" -f Containerfile .
 prune_old_images
 cmd=()
-(( $# == 0 )) || cmd=(node --test "$@" "dist/test/**/*.test.js")
-podman run --rm --replace --init --name "$TEST_CONTAINER" --label "project=$PROJECT" \
+(( $# == 0 )) || cmd=(node --test --test-timeout=60000 "$@" "dist/test/**/*.test.js")
+podman run --rm --init --name "$TEST_CONTAINER-$$" --label "project=$PROJECT" \
   --network none --cgroup-parent "$TEST_SLICE" "$TEST_IMAGE" "${cmd[@]}"

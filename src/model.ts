@@ -2,8 +2,9 @@
 // Copyright (C) 2026 UncleJS
 
 // Turns the database into what the screens show. No terminal code in here.
+import { statSync } from 'node:fs';
 import { EventHistory, type PastEvent } from './events.js';
-import { evaluate, memoryTrend, verdict, WINDOW_MS } from './rules.js';
+import { evaluate, LIMITS, memoryTrend, MIN_SAMPLES, verdict, WINDOW_MS } from './rules.js';
 import { NotReadyError, Store } from './store.js';
 import { formatDuration } from './timefmt.js';
 import type { Baseline, Finding, Host, Sample, Series, Severity } from './types.js';
@@ -39,6 +40,7 @@ export interface Snapshot {
   host: Host;
   baseline: Baseline | null;
   series: Series;
+  /** Rows up to endMs; near the start of the recording also later ones, to fill the screen. */
   raw: Sample[];
   /** Samples of the last 60 s that the analysis is based on. */
   recent: Sample[];
@@ -73,6 +75,12 @@ export class Model {
   #cache = new Map<string, Cached<unknown>>();
   #history = new EventHistory();
   #scannedTo = 0;
+  #baselineReady = false;
+  #polledMs = 0;
+  #openedMs = 0;
+  #stale = false;
+  /** Tells whether the path still leads to the same file. */
+  #file = '';
 
   constructor(dbPath: string) {
     this.#path = dbPath;
@@ -84,10 +92,35 @@ export class Model {
     this.#cache.clear();
   }
 
+  /** Checks the last 24 hours for events once more. */
+  #rescan(): void {
+    this.#history = new EventHistory();
+    this.#scannedTo = 0;
+  }
+
   poll(view: View, nowMs = Date.now()): Snapshot {
+    if (nowMs < this.#polledMs - 5000) { // the clock was set back
+      this.#cache.clear();
+      this.#rescan();
+      this.#openedMs = 0;
+    }
+    this.#polledMs = nowMs;
+    // No new data: the recorder may have started a new file, so open it again now and then.
+    if (this.#stale && nowMs - this.#openedMs > STALE_MS) this.close();
     try {
-      this.#store ??= Store.openReader(this.#path);
-      return this.#read(this.#store, view, nowMs);
+      if (!this.#store) {
+        this.#store = Store.openReader(this.#path);
+        this.#openedMs = nowMs;
+        const { ino, birthtimeMs } = statSync(this.#path);
+        if (this.#file !== `${ino}/${birthtimeMs}`) {
+          this.#file = `${ino}/${birthtimeMs}`;
+          this.#baselineReady = false;
+          this.#rescan();
+        }
+      }
+      const snap = this.#read(this.#store, view, nowMs);
+      this.#stale = snap.stale || snap.state === 'waiting';
+      return snap;
     } catch (e) {
       this.close();
       if (e instanceof NotReadyError) return empty('waiting', 'Waiting for the recorder to store its first data', nowMs);
@@ -104,24 +137,30 @@ export class Model {
   }
 
   #read(store: Store, view: View, nowMs: number): Snapshot {
-    const extent = store.extent();
+    const extent = store.extent(nowMs);
     const host = store.host();
     if (!extent || !host) return empty('waiting', 'Waiting for the recorder to store its first data', nowMs);
 
     const live = view.endMs === null;
     const endMs = view.endMs ?? nowMs;
-    const slots = Math.max(1, view.slots);
-    // Whole seconds and at least 2, because vmstat's seconds are not exact.
-    const bucketMs = Math.max(2, Math.ceil(view.windowMs / slots / 1000)) * 1000;
+    // At least 2 s, because vmstat's seconds are not exact. A very wide screen then gets fewer slots.
+    const bucketMs = Math.max(2000, Math.ceil(view.windowMs / Math.max(1, view.slots)));
+    const slots = Math.ceil(view.windowMs / bucketMs);
     // Live, the graph ends at the newest sample: a slot that has just begun is no gap.
     const stale = live && nowMs - extent.lastMs > STALE_MS;
     const lastMs = live && !stale ? extent.lastMs : endMs;
     const toMs = Math.ceil((lastMs + 1) / bucketMs) * bucketMs;
     const fromMs = toMs - slots * bucketMs;
-    const series = this.#cached('series', `${fromMs}/${bucketMs}/${slots}`, nowMs,
-      live ? Math.min(bucketMs / 4, 10_000) : 10_000, () => store.series(fromMs, bucketMs, slots));
+    const series = this.#cached('series', `${fromMs}/${bucketMs}/${slots}/${view.endMs}`, nowMs,
+      live ? Math.min(bucketMs / 4, 10_000) : 10_000, () => store.series(fromMs, bucketMs, slots, endMs));
 
-    const baseline = this.#cached('baseline', '', nowMs, 10 * MINUTE, () => store.baseline(nowMs - DAY, nowMs + 1));
+    // With little data it changes quickly.
+    const baseline = this.#cached('baseline', '', nowMs, this.#baselineReady ? 10 * MINUTE : 30_000,
+      () => store.baseline(nowMs - DAY, nowMs + 1));
+    if (!this.#baselineReady && baseline && baseline.samples >= LIMITS.baselineMinSamples) {
+      this.#baselineReady = true;
+      this.#rescan(); // the minutes before could not be compared with anything
+    }
     const recent = store.samples(endMs - WINDOW_MS + 1, endMs + 1);
     const last = recent.at(-1) ?? null;
     const current = !stale && last && endMs - last.t <= STALE_MS ? last : null;
@@ -143,22 +182,29 @@ export class Model {
         text: `No new data for ${formatDuration(nowMs - extent.lastMs)}: the recorder is not running`,
       };
     } else if (!current) headline = { severity: 'info', text: 'Nothing was recorded at this moment' };
-    else if (recent.length < 20) headline = { severity: 'info', text: 'Collecting the first samples' };
+    else if (recent.length < MIN_SAMPLES) headline = { severity: 'info', text: 'Collecting the first samples' };
 
-    const eventsProgress = this.#scan(store, host, baseline, extent.firstMs, nowMs);
+    const eventsProgress = this.#scan(store, host, baseline, extent, nowMs);
+    const rows = Math.max(1, view.rawRows);
+    const raw = store.lastSamples(endMs, rows);
+    if (!live && raw.length < rows) {
+      raw.push(...store.nextSamples(endMs, rows - raw.length).filter((s) => s.t <= extent.lastMs));
+    }
     return {
       state: 'ok', message: '', nowMs, live, stale, endMs, firstMs: extent.firstMs, lastMs: extent.lastMs,
-      host, baseline, series, raw: store.lastSamples(endMs, Math.max(1, view.rawRows)), current, findings, headline,
+      host, baseline, series, raw, current, findings, headline,
       recent: current ? recent : [],
       events: this.#history.list(), eventsProgress,
     };
   }
 
   /** Checks the next part of the last 24 hours, minute by minute. */
-  #scan(store: Store, host: Host, baseline: Baseline | null, firstMs: number, nowMs: number): number {
-    const startMs = Math.floor(Math.max(firstMs, nowMs - DAY) / WINDOW_MS) * WINDOW_MS;
-    // One second later than the end of the minute, so that its last sample is in the database.
-    const endMs = Math.floor((nowMs - 1000) / WINDOW_MS) * WINDOW_MS;
+  #scan(store: Store, host: Host, baseline: Baseline | null, extent: { firstMs: number; lastMs: number }, nowMs: number): number {
+    const startMs = Math.floor(Math.max(extent.firstMs, nowMs - DAY) / WINDOW_MS) * WINDOW_MS;
+    // A minute is complete once a later sample exists: a blocked disk can delay the samples for long.
+    const completeMs = Math.floor(extent.lastMs / WINDOW_MS) * WINDOW_MS;
+    // When nothing follows, the last minute is checked as it is, and again when it changes.
+    const endMs = nowMs - extent.lastMs > WINDOW_MS ? completeMs + WINDOW_MS : completeMs;
     const fromMs = Math.max(this.#scannedTo, startMs);
     const toMs = Math.min(endMs, fromMs + EVENT_CHUNK * WINDOW_MS);
     if (toMs > fromMs) {
@@ -169,7 +215,7 @@ export class Model {
         while (i < samples.length && (samples[i] as Sample).t < w + WINDOW_MS) i++;
         this.#history.add(w, samples.slice(begin, i), host, baseline);
       }
-      this.#scannedTo = toMs;
+      this.#scannedTo = Math.min(toMs, completeMs);
       this.#history.expire(nowMs - DAY);
     }
     return endMs <= startMs ? 1 : Math.min(1, (Math.max(toMs, fromMs) - startMs) / (endMs - startMs));
@@ -178,10 +224,14 @@ export class Model {
   /** Raw tab: the moment `steps` samples earlier (negative) or later (positive). */
   step(fromMs: number, steps: number): number | null {
     if (!this.#store) return null;
-    const rows = steps < 0
-      ? this.#store.lastSamples(fromMs, 1 - steps)
-      : this.#store.nextSamples(fromMs, steps);
-    if (rows.length === 0) return null;
-    return (steps < 0 ? (rows[0] as Sample) : (rows.at(-1) as Sample)).t;
+    try {
+      const rows = steps < 0
+        ? this.#store.lastSamples(fromMs, 1 - steps)
+        : this.#store.nextSamples(fromMs, steps);
+      return (steps < 0 ? rows[0] : rows.at(-1))?.t ?? null;
+    } catch {
+      this.close(); // the next poll opens it again and shows what is wrong
+      return null;
+    }
   }
 }

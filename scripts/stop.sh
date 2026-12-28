@@ -12,6 +12,7 @@ U
 }
 only_help "$@"
 
+systemctl --user show-environment >/dev/null || die "cannot reach the systemd user session"
 if systemctl --user cat "$SERVICE" >/dev/null 2>&1; then
   systemctl --user stop "$SERVICE"
   log "stopped"

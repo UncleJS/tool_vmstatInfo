@@ -44,4 +44,5 @@ async function main(): Promise<number> {
   return 2;
 }
 
-process.exitCode = await main();
+// Explicitly: nothing that is still open may keep a recorder alive that no longer records.
+process.exit(await main());

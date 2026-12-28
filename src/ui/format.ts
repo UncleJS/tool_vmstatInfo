@@ -3,11 +3,12 @@
 
 const trim = (n: number): string => (n < 9.95 ? n.toFixed(1).replace(/\.0$/, '') : String(Math.round(n)));
 
-/** 512K, 1.5M, 21G (binary units, like vmstat's KiB). */
+/** 512K, 1.5M, 21G, 2T (binary units, like vmstat's KiB). */
 export function kib(v: number): string {
   if (v < 1023.5) return `${Math.round(v)}K`;
   if (v / 1024 < 1023.5) return `${trim(v / 1024)}M`;
-  return `${trim(v / 1024 / 1024)}G`;
+  if (v / 1024 ** 2 < 1023.5) return `${trim(v / 1024 ** 2)}G`;
+  return `${trim(v / 1024 ** 3)}T`;
 }
 
 /** 950, 12k, 1.5M */

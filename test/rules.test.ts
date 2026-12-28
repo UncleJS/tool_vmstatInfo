@@ -162,12 +162,12 @@ test('the evidence holds the numbers that were computed', () => {
   const evidence = (id: FindingId, samples: Sample[]): string => run(samples).find((f) => f.id === id)?.evidence ?? '';
   assert.equal(
     evidence('cpu-overloaded', win({ r: 27, us: 90, sy: 7, id: 3 }, 58)),
-    'r 27 on 12 cores, too high in 58 of 60 samples, CPU 97 % busy',
+    'r 27 on 12 cores, too high in 58 of 60 samples, CPU 97% busy',
   );
-  assert.equal(evidence('disk-wait', win({ b: 1, wa: 8 }, 45)), 'b 1, wa 8 % (1.0 of 12 cores), in 45 of 60 samples');
+  assert.equal(evidence('disk-wait', win({ b: 1, wa: 8 }, 45)), 'b 1, wa 8% (1.0 of 12 cores), in 45 of 60 samples');
   assert.equal(evidence('swapping', win({ si: 60, so: 0 }, 20)), 'si 20, so 0 KiB/s on average, active in 20 of 60 samples');
-  assert.equal(evidence('memory-low', win(avail(9.99))), 'About 3.2 GiB of 32.0 GiB (9.9 %) still available, an estimate');
-  assert.equal(evidence('switching', win({ cs: 90_000 })), 'cs 90000/s, usual here is 8000/s, sy 2 %');
+  assert.equal(evidence('memory-low', win(avail(9.99))), 'About 3.2 GiB of 32.0 GiB (9.9%) still available, an estimate');
+  assert.equal(evidence('switching', win({ cs: 90_000 })), 'cs 90000/s, usual here is 8000/s, sy 2%');
 });
 
 test('sorted: critical, warning, info, ok', () => {
@@ -213,7 +213,7 @@ function series(used: (number | null)[], bucketMs = 60_000, host = HOST): Series
     buckets: used.map((u, i) => {
       if (u === null) return null;
       const v: Values = { ...QUIET, free: host.memTotalKiB - u * GIB, buff: 0, cache: 0 };
-      return { t: 1_000_000_000_000 + i * bucketMs, n: 60, avg: v, max: v, peak: { busy: 0, disk: 0, swap: 0 } };
+      return { t: 1_000_000_000_000 + i * bucketMs, n: 60, avg: v, max: v, peak: { busy: 0, disk: 0, swap: 0, tasks: 0 } };
     }),
   };
 }

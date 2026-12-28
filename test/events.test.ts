@@ -39,7 +39,7 @@ test('quiet, info and ok make no events', () => {
 test('windows in a row are one event', () => {
   assert.deepEqual(spans(history([{}, HIGH, HIGH, HIGH, {}])), [['cpu-overloaded', 1, 4]]);
   const [e] = history([{ r: 13, us: 98, id: 0 }, { r: 40, us: 98, id: 0 }, { r: 14, us: 98, id: 0 }]).list();
-  assert.equal((e!.worstMs - e!.startMs) / 60_000, 2, 'the worst minute is the second one');
+  assert.equal(e!.worstMs, at(2) - 1000, 'the last sample of the second minute');
 });
 
 test('one quiet window in between is bridged, two are not', () => {

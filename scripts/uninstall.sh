@@ -40,6 +40,15 @@ has_children() {
   return 1
 }
 
+# Containers that an interrupted build left behind have no label themselves, but their image has.
+abandoned_builds() {
+  local id image status
+  while read -r id image status; do
+    [[ "$status" == Storage* && -n "$image" ]] || continue
+    if [[ "$(podman image inspect --format '{{index .Labels "project"}}' "$image" 2>/dev/null)" == "$PROJECT" ]]; then echo "$id"; fi
+  done < <(podman ps -a --external --no-trunc --format '{{.ID}} {{.ImageID}} {{.Status}}')
+}
+
 check_prereqs
 scripts/stop.sh
 # also the volume unit: while it counts as active, it would not create a removed volume again
@@ -47,6 +56,7 @@ if systemctl --user cat "$VOLUME_SERVICE" >/dev/null 2>&1; then systemctl --user
 systemctl --user reset-failed "$SERVICE" "$VOLUME_SERVICE" 2>/dev/null || true
 
 podman ps -aq --external "${mine[@]}" | each podman rm -f -t 5
+abandoned_builds | each podman rm -f
 for _ in 1 2 3; do podman images -aq "${mine[@]}" | sort -u | each podman rmi -f; done
 
 for image in "${BASE_IMAGES[@]}"; do
@@ -78,6 +88,7 @@ done
 
 left="$(
   podman ps -a --external "${mine[@]}" --format 'container {{.Names}}'
+  abandoned_builds | sed 's/^/build container /'
   podman images -a "${mine[@]}" --format 'image {{.ID}} {{.Repository}}'
   podman pod ls --format 'pod {{.Name}}' | named
   podman network ls --format 'network {{.Name}}' | named

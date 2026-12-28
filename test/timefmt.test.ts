@@ -22,8 +22,8 @@ test('local times are yyyy-MM-dd HH:mm:ss in every zone', () => {
   assert.equal(local('UTC', '2026-01-01T00:00:00Z'), '2026-01-01 00:00:00');
 });
 
-test('log times are UTC in ISO 8601', () => {
-  assert.equal(formatUtc(Date.UTC(2026, 10, 8, 14, 5, 9, 123)), '2026-11-08T14:05:09Z');
+test('log times are UTC and say so', () => {
+  assert.equal(formatUtc(Date.UTC(2026, 10, 8, 14, 5, 9, 123)), '2026-11-08 14:05:09 UTC');
 });
 
 test('durations', () => {

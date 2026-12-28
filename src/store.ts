@@ -2,7 +2,7 @@
 // Copyright (C) 2026 UncleJS
 
 // All database access. SQLite through Node's own node:sqlite.
-import { existsSync } from 'node:fs';
+import { existsSync, renameSync, rmSync } from 'node:fs';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { COLUMNS, type Baseline, type Bucket, type Host, type Sample, type Series, type Values } from './types.js';
 
@@ -34,6 +34,23 @@ function toSample(row: Row): Sample {
 /** The recorder has not created the database yet. */
 export class NotReadyError extends Error {}
 
+/** SQLite says that the file is broken (SQLITE_CORRUPT) or no database at all (SQLITE_NOTADB). */
+export function isDamaged(e: unknown): boolean {
+  const code = (e as { errcode?: number }).errcode;
+  return code !== undefined && [11, 26].includes(code & 0xff);
+}
+
+/** Moves a damaged database and its helper files out of the way, and returns the new name. */
+export function setAside(path: string): string {
+  const to = `${path}.damaged`;
+  // Helper files of an earlier one would be applied to this one.
+  for (const suffix of ['', '-wal', '-shm']) rmSync(to + suffix, { force: true });
+  for (const suffix of ['', '-wal', '-shm']) {
+    if (existsSync(path + suffix)) renameSync(path + suffix, to + suffix);
+  }
+  return to;
+}
+
 export class Store {
   #db: DatabaseSync;
   #statements = new Map<string, StatementSync>();
@@ -46,7 +63,7 @@ export class Store {
   static openWriter(path: string): Store {
     const db = new DatabaseSync(path, { timeout: 5000 });
     try {
-      db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
+      db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 4194304;');
       const version = userVersion(db);
       if (version === 0) db.exec(`BEGIN IMMEDIATE; ${SCHEMA} COMMIT;`);
       else checkVersion(version);
@@ -89,9 +106,12 @@ export class Store {
     ).run(s.t, ...COLUMNS.map((c) => s[c]));
   }
 
-  /** Deletes samples before the given time; SQLite uses their space again. */
-  expire(beforeMs: number): number {
-    return Number(this.#prepare('DELETE FROM samples WHERE sampled_UTC < ?').run(beforeMs).changes);
+  /** Deletes up to `limit` samples before the given time; SQLite uses their space again. */
+  expire(beforeMs: number, limit: number): number {
+    return Number(this.#prepare(
+      `DELETE FROM samples WHERE sampled_UTC IN
+        (SELECT sampled_UTC FROM samples WHERE sampled_UTC < ? ORDER BY sampled_UTC LIMIT ?)`,
+    ).run(beforeMs, limit).changes);
   }
 
   setHost(h: Host, nowMs: number): void {
@@ -110,11 +130,12 @@ export class Store {
     };
   }
 
-  /** First and last recorded moment. */
-  extent(): { firstMs: number; lastMs: number } | null {
+  /** First and last recorded moment up to now. Later samples do not count: the clock was ahead for a while. */
+  extent(nowMs: number): { firstMs: number; lastMs: number } | null {
     const r = this.#prepare(
-      'SELECT (SELECT min(sampled_UTC) FROM samples) AS a, (SELECT max(sampled_UTC) FROM samples) AS b',
-    ).get() as Row;
+      `SELECT (SELECT min(sampled_UTC) FROM samples WHERE sampled_UTC <= ?) AS a,
+        (SELECT max(sampled_UTC) FROM samples WHERE sampled_UTC <= ?) AS b`,
+    ).get(nowMs, nowMs) as Row;
     return r['a'] == null || r['b'] == null ? null : { firstMs: r['a'], lastMs: r['b'] };
   }
 
@@ -142,14 +163,15 @@ export class Store {
     return rows.map(toSample);
   }
 
-  /** `count` slots of bucketMs from fromMs on, averaged by SQLite. */
-  series(fromMs: number, bucketMs: number, count: number): Series {
+  /** `count` slots of bucketMs from fromMs on, averaged by SQLite, without samples after untilMs. */
+  series(fromMs: number, bucketMs: number, count: number, untilMs = Infinity): Series {
     // Node binds numbers as REAL, so the division needs the CAST.
     const sql = `SELECT CAST((sampled_UTC - ?) / ? AS INTEGER) AS i, count(*) AS n,
       ${COLUMNS.map((c) => `avg("${c}") AS "a_${c}", max("${c}") AS "m_${c}"`).join(', ')}
-      , max(100 - id - wa - st) AS p_busy, max(bi + bo) AS p_disk, max(si + so) AS p_swap
+      , max(100 - id - wa - st) AS p_busy, max(bi + bo) AS p_disk, max(si + so) AS p_swap, max(r + b) AS p_tasks
       FROM samples WHERE sampled_UTC >= ? AND sampled_UTC < ? GROUP BY i ORDER BY i`;
-    const rows = this.#prepare(sql).all(fromMs, bucketMs, fromMs, fromMs + bucketMs * count) as Row[];
+    const toMs = Math.min(fromMs + bucketMs * count, untilMs + 1);
+    const rows = this.#prepare(sql).all(fromMs, bucketMs, fromMs, toMs) as Row[];
     const buckets: (Bucket | null)[] = new Array<Bucket | null>(count).fill(null);
     for (const r of rows) {
       const i = r['i'] as number;
@@ -159,7 +181,12 @@ export class Store {
         avg[c] = r[`a_${c}`] ?? null;
         max[c] = r[`m_${c}`] ?? null;
       }
-      const peak = { busy: r['p_busy'] as number, disk: r['p_disk'] as number, swap: r['p_swap'] as number };
+      const peak = {
+        busy: r['p_busy'] as number,
+        disk: r['p_disk'] as number,
+        swap: r['p_swap'] as number,
+        tasks: r['p_tasks'] as number,
+      };
       buckets[i] = { t: fromMs + i * bucketMs, n: r['n'] as number, avg: avg as Values, max: max as Values, peak };
     }
     return { fromMs, bucketMs, buckets };

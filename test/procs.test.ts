@@ -10,7 +10,7 @@ import { tempDir } from './helpers.js';
 
 function stat(pid: number, name: string, ticks: number, start = 50, rss = 1000, state = 'S'): string {
   // fields 3..24 of /proc/<pid>/stat
-  return `${pid} (${name}) ${state} 1 1 1 0 -1 4194560 0 0 0 0 ${ticks} 0 0 0 20 0 1 0 ${start} 1000000 ${rss} 0 0\n`;
+  return `${pid} (${name}) ${state} 1 1 1 0 -1 4194560 0 0 0 0 ${ticks - 5} 5 0 0 20 0 1 0 ${start} 1000000 ${rss} 0 0\n`;
 }
 
 test('names with brackets and spaces do not shift the fields', () => {
@@ -22,6 +22,8 @@ test('names with brackets and spaces do not shift the fields', () => {
 
 test('control characters never reach the terminal', () => {
   assert.equal(printable('a\u0000b\u001b[31mc\u009b2J\n'), 'a b [31mc 2J');
+  assert.equal(printable('x\u202egpj.exe\u2028y'), 'x gpj.exe y');
+  assert.equal(printable('\u{1f469}\u200d\u{1f467} 中文 é'), '\u{1f469} \u{1f467} 中文 é');
 });
 
 test('CPU use is the difference between two readings; a reused pid starts at zero', (t) => {
@@ -47,4 +49,13 @@ test('CPU use is the difference between two readings; a reused pid starts at zer
   assert.equal(s.withCommand(a!).command, 'busy --now');
   assert.equal(s.withCommand(b!).command, '[reused]');
   assert.deepEqual(top([a!, b!], 'cpu', 5).map((p) => p.pid), [1]);
+});
+
+test('memory follows the page size of the machine', (t) => {
+  const root = tempDir(t);
+  mkdirSync(join(root, '1'));
+  writeFileSync(join(root, '1', 'stat'), stat(1, 'a', 10));
+  mkdirSync(join(root, 'self'));
+  writeFileSync(join(root, 'self', 'smaps'), '0-1 r--p\nSize: 128 kB\nKernelPageSize:       64 kB\n');
+  assert.equal(new ProcSampler(root).sample()[0]?.rssKiB, 64_000);
 });

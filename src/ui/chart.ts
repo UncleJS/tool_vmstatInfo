@@ -89,14 +89,19 @@ export function stack(o: StackOptions): Row[] {
   return rows;
 }
 
-/** One character can show two colours; with more, the two biggest are kept. */
+/**
+ * One character can show two colours, and the empty part counts as one: it keeps its size, so that
+ * the total is always right. The smallest series goes to its bigger neighbour.
+ */
 function cell(parts: { color: string | undefined; size: number }[], reference: string | undefined): Piece {
   while (parts.length > 2) {
-    let smallest = 0;
-    parts.forEach((p, i) => {
-      if (p.size < (parts[smallest] as { size: number }).size) smallest = i;
-    });
-    parts.splice(smallest, 1);
+    const series = parts.filter((p) => p.color !== undefined);
+    const smallest = series.reduce((a, b) => (b.size < a.size ? b : a));
+    const i = series.indexOf(smallest);
+    const [below, above] = [series[i - 1], series[i + 1]];
+    const heir = !below || (above && above.size > below.size) ? above : below;
+    if (heir) heir.size += smallest.size;
+    parts.splice(parts.indexOf(smallest), 1);
   }
   const [lower, upper] = parts;
   if (!lower) return { s: ' ' };
@@ -117,13 +122,13 @@ export function spark(values: (number | null)[], max: number, color: string, gri
   }));
 }
 
-/** Labels left of a graph: text at the line that belongs to its value. */
+/** Labels left of a graph: text at the line that belongs to its value. On the same line the later one wins. */
 export function axis(marks: { value: number; label: string }[], max: number, height: number, width: number): string[] {
   const out = new Array<string>(height).fill(' '.repeat(width));
   for (const m of marks) {
     if (m.value > max) continue;
     const line = Math.min(height - 1, Math.floor((m.value / max) * height));
-    out[height - 1 - line] = m.label.slice(0, width).padStart(width);
+    out[height - 1 - line] = m.label.padStart(width);
   }
   return out;
 }

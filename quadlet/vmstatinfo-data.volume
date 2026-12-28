@@ -2,7 +2,21 @@
 # Copyright (C) 2026 UncleJS
 [Unit]
 Description=vmstatInfo recordings
+# The recorder needs this volume, so a problem at boot must not be final.
+StartLimitIntervalSec=0
 
 [Volume]
 VolumeName=vmstatinfo-data
 Label=project=vmstatinfo
+
+[Service]
+# Without the image (uninstalled) there is nothing to record: do not create an empty volume.
+ExecCondition=/bin/sh -c 'podman image exists localhost/vmstatinfo:latest; case $$? in 0) ;; 1) exit 1 ;; *) exit 255 ;; esac'
+Restart=on-failure
+RestartSec=5
+# The recorder does not notice the failed tries.
+RestartMode=direct
+
+[Quadlet]
+# No network needed: do not wait for one.
+DefaultDependencies=false

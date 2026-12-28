@@ -157,7 +157,7 @@ function size(kib: number): string {
 
 /** Rounded down, so that 9.97 does not read as the limit of 10. */
 function pct(x: number): string {
-  return `${x < 10 ? (Math.floor(x * 10) / 10).toFixed(1) : Math.floor(x)} %`;
+  return `${x < 10 ? (Math.floor(x * 10) / 10).toFixed(1) : Math.floor(x)}%`;
 }
 
 /** Findings for the samples of about one minute. Too few samples: no findings. */
@@ -186,7 +186,7 @@ export function evaluate(samples: Sample[], host: Host, baseline: Baseline | nul
       id: 'cpu-overloaded',
       severity: run,
       title: 'CPU overloaded',
-      evidence: `r ${mid('r')} on ${cores} cores, too high in ${count(cell('r'))} of ${n} samples, CPU ${busy} % busy`,
+      evidence: `r ${mid('r')} on ${cores} cores, too high in ${count(cell('r'))} of ${n} samples, CPU ${busy}% busy`,
       meaning: 'More tasks want to run than there are cores, so some must wait for their turn. Programs feel slower.',
       check: 'Processes tab (key 3): see which programs use the most CPU. Stop them, or run them later or with nice.',
       columns: ['r', 'us', 'sy', 'id'],
@@ -196,7 +196,7 @@ export function evaluate(samples: Sample[], host: Host, baseline: Baseline | nul
       id: 'cpu-busy',
       severity: 'info',
       title: 'CPU busy, still coping',
-      evidence: `CPU ${busy} % busy, r ${mid('r')} on ${cores} cores`,
+      evidence: `CPU ${busy}% busy, r ${mid('r')} on ${cores} cores`,
       meaning: 'Nearly all cores are working, but there is hardly a queue. Fine for a heavy job, with little room for more.',
       check: 'Nothing to fix if you started the work yourself. Otherwise see the Processes tab (key 3).',
       columns: ['us', 'sy', 'id', 'r'],
@@ -208,9 +208,9 @@ export function evaluate(samples: Sample[], host: Host, baseline: Baseline | nul
       id: 'kernel-heavy',
       severity: 'warning',
       title: 'Kernel uses most of the CPU time',
-      evidence: `sy ${mid('sy')} %, us ${mid('us')} %, in ${count(cell('sy'))} of ${n} samples`,
+      evidence: `sy ${mid('sy')}%, us ${mid('us')}%, in ${count(cell('sy'))} of ${n} samples`,
       meaning: 'The CPU spends more time inside the kernel than in your programs: system calls, network, disk or memory work.',
-      check: 'Processes tab (key 3) for the busiest program. "sudo perf top" shows what the kernel is doing.',
+      check: 'Processes tab (key 3) for the busiest program. "perf top" (as root) shows what the kernel is doing.',
       columns: ['sy', 'us', 'in', 'cs'],
     });
   }
@@ -221,7 +221,7 @@ export function evaluate(samples: Sample[], host: Host, baseline: Baseline | nul
       id: 'steal',
       severity: steal,
       title: 'The host takes CPU time away',
-      evidence: `st ${mid('st')} %, too high in ${count(cell('st'))} of ${n} samples`,
+      evidence: `st ${mid('st')}%, too high in ${count(cell('st'))} of ${n} samples`,
       meaning: 'This is a virtual machine, and its host gives the CPU to others while this machine wants to work.',
       check: 'Nothing inside this machine fixes it. Look at the load of the host, or ask the provider.',
       columns: ['st'],
@@ -236,9 +236,9 @@ export function evaluate(samples: Sample[], host: Host, baseline: Baseline | nul
       id: 'disk-wait',
       severity: waits.includes('critical') ? 'critical' : 'warning',
       title: 'Waiting for disk',
-      evidence: `b ${mid('b')}, wa ${wa} % (${((wa / 100) * cores).toFixed(1)} of ${cores} cores), `
+      evidence: `b ${mid('b')}, wa ${wa}% (${((wa / 100) * cores).toFixed(1)} of ${cores} cores), `
         + `in ${count((s) => cell('b')(s) || cell('wa')(s))} of ${n} samples`,
-      meaning: 'Tasks are stuck until a disk (or network drive) answers. wa is spread over all cores, so a small % can matter.',
+      meaning: 'Tasks are stuck until a disk (or network drive) answers. wa is spread over all cores, so a small value can matter.',
       check: 'Compare bi and bo to see if it reads or writes. "ps -eo state,pid,cmd | grep ^D" lists the stuck tasks.',
       columns: ['b', 'wa', 'bi', 'bo'],
     });
@@ -315,7 +315,7 @@ export function evaluate(samples: Sample[], host: Host, baseline: Baseline | nul
       id,
       severity: sustained((s) => s.sy >= LIMITS.unusualKernelPct) ? 'warning' : 'info',
       title: cs ? 'Unusually many task switches' : 'Unusually many interrupts',
-      evidence: `${column} ${mid(column)}/s, usual here is ${Math.round(baseline[column])}/s, sy ${mid('sy')} %`,
+      evidence: `${column} ${mid(column)}/s, usual here is ${Math.round(baseline[column])}/s, sy ${mid('sy')}%`,
       meaning: cs
         ? 'The CPU changes between tasks far more often than usual. Often many short jobs, or threads that wait for each other.'
         : 'Hardware or timers interrupt the CPU far more often than usual. Often heavy network or disk traffic.',

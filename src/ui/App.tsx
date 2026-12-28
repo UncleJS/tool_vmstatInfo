@@ -30,6 +30,20 @@ const KEYS = [
 
 const keyOf = (e: PastEvent): string => `${e.id}/${e.startMs}`;
 
+/** Everything that the keys change, except the colours. */
+interface Ui {
+  tab: number;
+  help: boolean;
+  /** Index in WINDOWS. */
+  zoom: number;
+  /** Null: live. */
+  endMs: number | null;
+  /** Raw: index in COLUMNS. */
+  column: number;
+  /** Events: key of the selected one. */
+  event: string | null;
+}
+
 interface AppProps {
   model: Model;
   sampler: ProcSampler;
@@ -39,13 +53,9 @@ export function App({ model, sampler }: AppProps): ReactNode {
   const { exit } = useApp();
   const { columns, rows } = useWindowSize();
   const [theme, setTheme] = useState<Theme>(DARK);
-  const [tab, setTab] = useState(0);
-  const [help, setHelp] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const [endMs, setEndMs] = useState<number | null>(null);
-  const [column, setColumn] = useState(0);
-  const [event, setEvent] = useState<string | null>(null);
+  const [ui, setUi] = useState<Ui>({ tab: 0, help: false, zoom: 1, endMs: null, column: 0, event: null });
   const [procs, setProcs] = useState<Proc[]>([]);
+  const { tab, help, zoom, endMs, column } = ui;
 
   const bodyHeight = rows - 3;
   const view = useMemo((): View => ({
@@ -56,39 +66,51 @@ export function App({ model, sampler }: AppProps): ReactNode {
   }), [zoom, endMs, columns, bodyHeight]);
   const [snap, setSnap] = useState<Snapshot>(() => model.poll(view));
 
-  // Keys act on what is on the screen now, also when several arrive at once.
-  const latest = useRef({ snap, endMs });
-  latest.current = { snap, endMs };
+  // Several keys can arrive before the next drawing, so each one works on what the last one left behind.
+  const latest = useRef({ ui, snap, view });
+  latest.current = { ui, snap, view };
+  const change = (patch: Partial<Ui>): void => {
+    latest.current.ui = { ...latest.current.ui, ...patch };
+    setUi(latest.current.ui);
+  };
 
-  useEffect(() => {
-    const poll = (): void => setSnap(model.poll(view));
-    poll();
-    const timer = setInterval(poll, 1000);
-    return () => clearInterval(timer);
-  }, [model, view]);
+  useEffect(() => setSnap(model.poll(view)), [model, view]);
 
   const live = endMs === null;
   useEffect(() => {
-    if (!live) return;
-    const sample = (): void => setProcs(sampler.sample());
+    const sample = (): void => {
+      if (live) setProcs(sampler.sample());
+    };
+    let seconds = 0;
+    // One timer for both, so that the screen is drawn once.
+    const timer = setInterval(() => {
+      setSnap(model.poll(latest.current.view));
+      if (++seconds % 2 === 0) sample();
+    }, 1000);
     sample();
     const soon = setTimeout(sample, 500); // CPU use needs two readings
-    const timer = setInterval(sample, 2000);
     return () => {
-      clearTimeout(soon);
       clearInterval(timer);
+      clearTimeout(soon);
     };
-  }, [sampler, live]);
+  }, [model, sampler, live]);
   const withCommand = useCallback((p: Proc) => sampler.withCommand(p), [sampler]);
+
+  // The selection follows the event, also when newer ones appear above it.
+  const { events } = snap;
+  const place = (list: PastEvent[], event: string | null): number =>
+    Math.max(0, list.findIndex((e) => keyOf(e) === event));
+  const newest = events[0] && snap.eventsProgress >= 1 ? keyOf(events[0]) : null;
+  useEffect(() => {
+    if (tab === 3 && newest !== null && latest.current.ui.event === null) change({ event: newest });
+  }, [tab, newest]);
 
   const goTo = (ms: number | null): void => {
     const { snap: s } = latest.current;
-    const next = ms === null || ms >= s.nowMs ? null : Math.max(s.firstMs, ms);
-    latest.current.endMs = next;
-    setEndMs(next);
+    change({ endMs: ms === null || ms >= s.nowMs ? null : Math.max(s.firstMs, ms) });
   };
   const step = (n: number): void => {
-    const { snap: s, endMs: at } = latest.current;
+    const { snap: s, ui: { endMs: at } } = latest.current;
     if (at === null && n > 0) return;
     // Going back from live starts at the newest row, which is on the screen already.
     const to = model.step(at ?? s.lastMs, n);
@@ -96,56 +118,48 @@ export function App({ model, sampler }: AppProps): ReactNode {
     else goTo(to);
   };
 
-  // The selection follows the event, also when newer ones appear above it.
-  const events = snap.events;
-  const chosen = Math.max(0, events.findIndex((e) => keyOf(e) === event));
-
   const onKey = (input: string, key: Key): void => {
+    const { ui: now, snap: s } = latest.current;
     if (input === 'q') return exit(0);
-    if (input === '?' || (help && key.escape)) return setHelp((h) => !h);
-    if (input >= '1' && input <= '4' && input.length === 1) {
-      setTab(Number(input) - 1);
-      return setHelp(false);
-    }
-    if (key.tab) {
-      setTab((x) => (x + (key.shift ? TABS.length - 1 : 1)) % TABS.length);
-      return setHelp(false);
-    }
+    if (input === '?' || (now.help && key.escape)) return change({ help: !now.help });
+    if (input >= '1' && input <= '4' && input.length === 1) return change({ tab: Number(input) - 1, help: false });
+    if (key.tab) return change({ tab: (now.tab + (key.shift ? TABS.length - 1 : 1)) % TABS.length, help: false });
     if (input === 't') return setTheme((x) => (x === DARK ? LIGHT : DARK));
     if (input === 'l') return goTo(null);
-    if (input === ' ') return goTo(latest.current.endMs === null ? latest.current.snap.lastMs : null);
-    if (help) return;
-    if (tab === 0) {
-      const shift = (WINDOWS[zoom] as number) / 6;
-      const from = latest.current.endMs ?? latest.current.snap.nowMs;
-      if (input === '+' || input === '=') setZoom((z) => Math.min(WINDOWS.length - 1, z + 1));
-      else if (input === '-') setZoom((z) => Math.max(0, z - 1));
+    if (input === ' ') return goTo(now.endMs === null ? s.lastMs : null);
+    if (now.help) return;
+    if (now.tab === 0) {
+      const shift = (WINDOWS[now.zoom] as number) / 6;
+      const from = now.endMs ?? s.nowMs;
+      if (input === '+' || input === '=') change({ zoom: Math.min(WINDOWS.length - 1, now.zoom + 1) });
+      else if (input === '-') change({ zoom: Math.max(0, now.zoom - 1) });
       else if (key.leftArrow) goTo(from - shift);
       else if (key.rightArrow) goTo(from + shift);
-    } else if (tab === 1) {
+    } else if (now.tab === 1) {
       const page = bodyHeight - 5;
-      if (key.leftArrow) setColumn((c) => Math.max(0, c - 1));
-      else if (key.rightArrow) setColumn((c) => Math.min(COLUMNS.length - 1, c + 1));
+      if (key.leftArrow) change({ column: Math.max(0, now.column - 1) });
+      else if (key.rightArrow) change({ column: Math.min(COLUMNS.length - 1, now.column + 1) });
       else if (key.upArrow) step(-1);
       else if (key.downArrow) step(1);
       else if (key.pageUp) step(-page);
       else if (key.pageDown) step(page);
-    } else if (tab === 3 && events.length > 0) {
-      const pick = (i: number): void => setEvent(keyOf(events[Math.min(events.length - 1, Math.max(0, i))] as PastEvent));
-      if (key.upArrow) pick(chosen - 1);
-      else if (key.downArrow) pick(chosen + 1);
-      else if (key.pageUp) pick(chosen - 10);
-      else if (key.pageDown) pick(chosen + 10);
+    } else if (now.tab === 3 && s.events.length > 0) {
+      const at = place(s.events, now.event);
+      const pick = (i: number): void =>
+        change({ event: keyOf(s.events[Math.min(s.events.length - 1, Math.max(0, i))] as PastEvent) });
+      if (key.upArrow) pick(at - 1);
+      else if (key.downArrow) pick(at + 1);
+      else if (key.pageUp) pick(at - 10);
+      else if (key.pageDown) pick(at + 10);
       else if (key.return) {
-        const e = events[chosen];
-        if (e) goTo(e.worstMs - 1);
-        setTab(0);
+        goTo((s.events[at] as PastEvent).worstMs);
+        change({ tab: 0 });
       }
     }
   };
   useInput((input, key) => {
-    // Quick typing can arrive in one piece.
-    if (input.length > 1) for (const c of input) onKey(c, key);
+    // Quick typing can arrive in one piece, then also Tab and Enter are only characters.
+    if (input.length > 1) for (const c of input) onKey(c, { ...key, tab: c === '\t', return: c === '\r' });
     else onKey(input, key);
   });
 
@@ -176,7 +190,7 @@ export function App({ model, sampler }: AppProps): ReactNode {
   else if (tab === 0) body = <Overview {...props} />;
   else if (tab === 1) body = <RawScreen {...props} column={COLUMNS[column] ?? 'r'} />;
   else if (tab === 2) body = <ProcessScreen {...props} />;
-  else body = <EventScreen {...props} selected={chosen} />;
+  else body = <EventScreen {...props} selected={place(events, ui.event)} />;
 
   return (
     <ThemeContext.Provider value={theme}>

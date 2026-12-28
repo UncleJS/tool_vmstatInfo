@@ -22,7 +22,7 @@ systemctl --user start "$SERVICE"
 fresh='const { DatabaseSync } = require("node:sqlite");
 const db = new DatabaseSync("/data/vmstat.db", { timeout: 2000 });
 db.exec("PRAGMA query_only = ON");
-const { t } = db.prepare("SELECT max(sampled_UTC) AS t FROM samples").get();
+const { t } = db.prepare("SELECT max(sampled_UTC) AS t FROM samples WHERE sampled_UTC <= ?").get(Date.now());
 process.exit(t >= Math.max(Number(process.argv[1]) * 1000, Date.now() - 10000) ? 0 : 1);'
 for _ in {1..40}; do
   started="$(podman container inspect --format '{{.State.StartedAt.Unix}}' "$CONTAINER" 2>/dev/null)" || started=""
@@ -33,4 +33,4 @@ for _ in {1..40}; do
   fi
   sleep 0.5
 done
-die "started, but no sample was stored. See: journalctl --user-unit $SERVICE"
+die "started, but no sample was stored. See: journalctl --user-unit $SERVICE -o cat"

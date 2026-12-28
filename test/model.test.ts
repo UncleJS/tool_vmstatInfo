@@ -2,11 +2,14 @@
 // Copyright (C) 2026 UncleJS
 
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Model, type View } from '../src/model.js';
 import { Store } from '../src/store.js';
-import { HOST, run, tempDir } from './helpers.js';
+import type { Sample } from '../src/types.js';
+import { GIB, HOST, run, tempDir } from './helpers.js';
 
 const MIN = 60_000;
 const T0 = Date.UTC(2026, 11, 28, 10, 0, 0);
@@ -103,4 +106,161 @@ test('steps through samples in both directions', (t) => {
   assert.equal(m.step(T0 + 50_000, 10), T0 + 60_000);
   assert.equal(m.step(T0 + 2_000, -10), T0);
   assert.equal(m.step(T0 + 99_000, 1), null);
+});
+
+function add(db: string, samples: Sample[]): void {
+  const w = Store.openWriter(db);
+  w.setHost(HOST, T0);
+  samples.forEach((s) => w.insert(s));
+  w.close();
+}
+function model(t: { after: (f: () => void) => void }, db: string): Model {
+  const m = new Model(db);
+  t.after(() => m.close());
+  return m;
+}
+
+test('the graphs show exactly the chosen time, on a wide screen too', (t) => {
+  const db = join(tempDir(t), 'a.db');
+  fill(db, 1200, [0, 0]);
+  const m = model(t, db);
+  for (const slots of [34, 94, 144, 500]) {
+    const { series } = m.poll(view({ windowMs: 5 * MIN, slots }), T0 + 1_199_500);
+    const span = series.bucketMs * series.buckets.length;
+    assert.ok(span >= 5 * MIN && span < 5 * MIN + series.bucketMs, `${span} ms with ${slots} slots`);
+    assert.ok(series.buckets.every((b) => b !== null));
+  }
+});
+
+test('looking back shows nothing that came later', (t) => {
+  const db = join(tempDir(t), 'a.db');
+  fill(db, 1200, [601, 1200]);
+  const m = model(t, db);
+  const s = m.poll(view({ windowMs: 24 * 60 * MIN, endMs: T0 + 600_000 }), T0 + 1_199_500);
+  assert.equal(s.series.buckets.at(-1)?.max.r, 1);
+  assert.equal(s.raw.at(-1)?.t, T0 + 600_000);
+});
+
+test('at the first sample the later rows fill the screen', (t) => {
+  const db = join(tempDir(t), 'a.db');
+  fill(db, 100, [0, 0]);
+  const s = model(t, db).poll(view({ endMs: T0 + 1000 }), T0 + 99_500);
+  assert.deepEqual([s.raw.length, s.raw[0]?.t, s.raw.at(-1)?.t], [20, T0, T0 + 19_000]);
+});
+
+test('an event just before the recording stopped can be looked at', (t) => {
+  const db = join(tempDir(t), 'a.db');
+  fill(db, 645, [600, 645]);
+  const m = model(t, db);
+  const now = T0 + 900_000;
+  const [e] = m.poll(view(), now).events;
+  assert.equal(e?.id, 'cpu-overloaded');
+  const s = m.poll(view({ endMs: e?.worstMs ?? 0 }), now);
+  assert.equal(s.current?.t, T0 + 644_000);
+  assert.equal(s.findings[0]?.id, 'cpu-overloaded');
+});
+
+test('a clock that is set back starts everything again', (t) => {
+  const db = join(tempDir(t), 'a.db');
+  fill(db, 1200, [900, 1000]);
+  const m = model(t, db);
+  assert.equal(m.poll(view(), T0 + 1_199_500).events.length, 1);
+  const s = m.poll(view(), T0 + 600_500);
+  assert.equal(s.stale, false);
+  assert.equal(s.current?.t, T0 + 600_000);
+  assert.deepEqual(s.events, []);
+  assert.equal(m.poll(view(), T0 + 1_100_000).events.length, 1, 'found again');
+});
+
+test('events that need the usual values are found once these are known', (t) => {
+  const db = join(tempDir(t), 'a.db');
+  const samples = run(T0, 800, (i) => (i >= 120 && i < 300 ? { cs: 90_000, us: 40, sy: 20, id: 40 } : {}));
+  add(db, samples.slice(0, 400));
+  const m = model(t, db);
+  assert.deepEqual(m.poll(view(), T0 + 399_500).events, []);
+  add(db, samples.slice(400));
+  const { events, baseline } = m.poll(view(), T0 + 799_500);
+  assert.equal(baseline?.samples, 800);
+  assert.deepEqual(events.map((e) => [e.id, e.startMs, e.endMs]), [['switching', T0 + 120_000, T0 + 300_000]]);
+});
+
+test('memory that rises for an hour is a finding', (t) => {
+  const db = join(tempDir(t), 'a.db');
+  add(db, run(T0, 3600, (i) => ({ cache: Math.round(20 * GIB - (i / 3600) * 6 * GIB) })));
+  const s = model(t, db).poll(view(), T0 + 3_599_500);
+  assert.equal(s.findings.find((f) => f.id === 'memory-climbing')?.severity, 'info');
+});
+
+test('events are forgotten after 24 hours', (t) => {
+  const db = join(tempDir(t), 'a.db');
+  fill(db, 600, [60, 180]);
+  const m = model(t, db);
+  assert.equal(m.poll(view(), T0 + 600_000).events.length, 1);
+  add(db, run(T0 + 24 * 60 * MIN + 100_000, 200));
+  assert.equal(m.poll(view(), T0 + 24 * 60 * MIN + 170_000).events.length, 1, 'its end is still inside');
+  assert.equal(m.poll(view(), T0 + 24 * 60 * MIN + 250_000).events.length, 0);
+});
+
+test('a new database file, and a broken one, are noticed', (t) => {
+  const db = join(tempDir(t), 'a.db');
+  const remove = (): void => ['', '-wal', '-shm'].forEach((x) => rmSync(db + x, { force: true }));
+  fill(db, 100, [0, 60]);
+  const m = model(t, db);
+  const old = m.poll(view(), T0 + 200_000);
+  assert.equal(old.stale, true);
+  assert.equal(old.events.length, 1);
+  remove();
+  add(db, run(T0 + 200_000, 60));
+  const s = m.poll(view(), T0 + 212_000);
+  assert.equal(s.stale, false);
+  assert.equal(s.firstMs, T0 + 200_000);
+  assert.deepEqual(s.events, [], 'the events of the old file are gone');
+  const other = new DatabaseSync(db);
+  other.exec('DROP TABLE samples');
+  other.close();
+  assert.equal(m.step(T0 + 205_000, -1), null);
+  assert.equal(m.poll(view(), T0 + 213_000).state, 'error');
+  m.close();
+  remove();
+  add(db, run(T0 + 200_000, 60));
+  assert.equal(m.poll(view(), T0 + 214_000).state, 'ok');
+});
+
+test('an event during which the disk blocked the recorder is found once its samples arrive', (t) => {
+  for (const stallS of [49, 200]) { // longer than a minute: the screen has already looked at what there was
+    const db = join(tempDir(t), 'a.db');
+    const samples = run(T0, 700, (i) => (i >= 615 && i < 615 + stallS ? { b: 8, wa: 40, id: 49 } : {}));
+    add(db, samples.slice(0, 615));
+    const m = model(t, db);
+    for (let s = 616; s < 615 + stallS; s += 5) assert.deepEqual(m.poll(view(), T0 + s * 1000).events, []);
+    add(db, samples.slice(615));
+    const { events } = m.poll(view(), T0 + 830_000);
+    assert.deepEqual(events.map((e) => [e.id, e.severity, e.startMs]), [['disk-wait', 'critical', T0 + 600_000]], `${stallS} s`);
+  }
+});
+
+test('a replaced file is noticed while waiting, and after the clock was set back', (t) => {
+  const dir = tempDir(t);
+  const db = join(dir, 'a.db');
+  Store.openWriter(db).close();
+  const m = model(t, db);
+  assert.equal(m.poll(view(), T0).state, 'waiting');
+  rmSync(db);
+  add(db, run(T0, 60));
+  assert.equal(m.poll(view(), T0 + 11_000).state, 'ok');
+
+  const other = join(dir, 'b.db');
+  add(other, run(T0, 10));
+  const n = model(t, other);
+  assert.equal(n.poll(view(), T0 + 3600_000).stale, true);
+  rmSync(other);
+  add(other, run(T0 + 60_000, 100));
+  assert.equal(n.poll(view(), T0 + 100_000).stale, false);
+});
+
+test('rows of the future are not shown when the screen is filled', (t) => {
+  const db = join(tempDir(t), 'a.db');
+  add(db, run(T0, 100));
+  const s = model(t, db).poll(view({ endMs: T0 + 1000 }), T0 + 5000);
+  assert.equal(s.raw.at(-1)?.t, T0 + 5000);
 });

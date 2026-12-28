@@ -13,7 +13,7 @@ export interface PastEvent {
   evidence: string;
   startMs: number;
   endMs: number;
-  /** End of the worst window: the best moment to look at. */
+  /** Last sample of the worst window: the best moment to look at. */
   worstMs: number;
 }
 
@@ -25,18 +25,20 @@ export class EventHistory {
   /** Takes the samples of one window of WINDOW_MS. Call it in time order. */
   add(windowStartMs: number, samples: Sample[], host: Host, baseline: Baseline | null): void {
     const endMs = windowStartMs + WINDOW_MS;
+    // Not the end of the window: the machine may have stopped in the middle of it.
+    const worstMs = samples.at(-1)?.t ?? endMs;
     for (const { id, severity, title, evidence } of evaluate(samples, host, baseline)) {
       if (severity !== 'warning' && severity !== 'critical') continue;
       const now = strain(id, samples, host);
       const known = this.#events.findLast((e) => e.event.id === id);
       // At most one window in between, quiet or not recorded.
       if (!known || windowStartMs - known.event.endMs > WINDOW_MS) {
-        this.#events.push({ event: { id, severity, title, evidence, startMs: windowStartMs, endMs, worstMs: endMs }, strain: now });
+        this.#events.push({ event: { id, severity, title, evidence, startMs: windowStartMs, endMs, worstMs }, strain: now });
         continue;
       }
       const old = known.event;
       const worse = severity === old.severity ? now > known.strain : severity === 'critical';
-      known.event = worse ? { id, severity, title, evidence, startMs: old.startMs, endMs, worstMs: endMs } : { ...old, endMs };
+      known.event = worse ? { id, severity, title, evidence, startMs: old.startMs, endMs, worstMs } : { ...old, endMs };
       if (worse) known.strain = now;
     }
   }

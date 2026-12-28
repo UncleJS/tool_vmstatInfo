@@ -31,29 +31,29 @@ vmstatInfo is a terminal UI for `vmstat`.
 An 80x24 screen, a few minutes after a heavy load:
 
 ```text
-  1 Overview  2 Raw  3 Processes  4 Events     ● LIVE  15m  2026-12-28 12:50:43
+  1 Overview  2 Raw  3 Processes  4 Events     ● LIVE  15m  2026-12-28 13:12:30
  ✓ Healthy: nothing is under pressure
-CPU 7%  ■ user 5  ■ sys 3  ■ wait 0      Tasks  ■ want CPU 1  ■ blocked 0
-100%                            ▂▂         50
-  50                           ▅██                                      ▅▇▃
-                               ███                                      ███
-   0 ·················▁▅▅▂▂▃▁▂▄███▅▃▁▄·    12 ·················▁▁▁▁▁▁▁▁▁███▂▂▁▁·
-Memory  ■ programs 3.1G  ■ cache 18G     Disk/s  ■ read 0K  ■ write 37K
- 28G                   ▁▁▁    ▁▃▃▂▁▁ ▁   200M
- 14G                  ████████████████                                  ▆
-                      ████████████████      0 ·················▁▁▁▁▁▁▁▁▄█▁▁▁▁▁▁·
-   0 ·················▄▄▄▄▄▄▃▃▄▆▅▄▄▄▃▄·  swap no swapping in this window
-     2026-12-28 12:35:51       12:51:09       2026-12-28 12:35:51       12:51:09
+CPU 1%  ■ user 1  ■ sys 0  ■ wait 0      Tasks  ■ want CPU 0  ■ blocked 0
+ 100%                                       18
+   50                                       12 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+                   ▁▇▁  ▇                                    ▄  ▁▆
+    0 ▆▃▃▂▇▄▂▁▃▃▆▁▃███▄▇█▂▁▄▁▄▁▁▁▁▁▁▁▁▁      0 ▄▁▂▁▃▂▁▁▂▁▃▁▃▆█▅▂██▂▁▂▁▄▁▁▁ ▁ ▁▁
+Memory  ■ programs 2.8G  ■ cache 16G     Disk/s  ■ read 0K  ■ write 0K
+  28G ▂▂▂▂▂▁▁▁▁▁▁▁▁▂▄▃▂▂▃▂                100M   ▇
+  14G ████████████████████▇▆▅▆▅▅▅▅▅▅▅▅▅          ▂
+      █████████████████████████████████      0 ▁▁█▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
+    0 ▄▄▄▄▄▄▄▃▃▄▃▃▃▄▆▅▄▄▆▄▃▄▃▄▃▃▃▃▃▃▃▃▃  swap  ▁▁█▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁ peak 33M/s
+      2026-12-28 12:57:55      13:12:30        2026-12-28 12:57:55      13:12:30
 Analysis of the last 60 s
 Nothing unusual in the last minute.
-  CPU     10% busy, about 1.2 of 12 cores
+  CPU     3% busy, about 0.4 of 12 cores
   Memory  25G of 28G still available (estimate)
-  Disk    5K/s read, 3.7M/s written, no swapping
+  Disk    54K/s read, 366K/s written, no swapping
 
-time     r b swpd    free buff    cache si so bi bo   in   cs us sy id wa st gu
-12:50:40 0 0    0 6989924 7516 19042800  0  0  0  4 1904 2195  1  1 98  0  0  0
-12:50:41 0 0    0 6956284 7516 19042896  0  0  0 56 6258 8258  3  3 94  0  0  0
-12:50:42 1 0    0 6971760 7516 19042928  0  0  0 37 5730 6870  5  3 93  0  0  0
+time     r b swpd    free buff    cache si so bi  bo   in   cs us sy id wa st gu
+13:12:27 0 0    8 9649444 7516 16680536  0  0  0 290 5857 8953  6  2 92  0  0  0
+13:12:28 0 0    8 9648036 7516 16680532  0  0  0   4 1101 1466  1  0 99  0  0  0
+13:12:29 0 0    8 9649744 7516 16680536  0  0  0   0 1193 1624  1  0 99  0  0  0
  +/- time   ←→ move   Space pause   l live   t theme   ? help   q quit
 ```
 
@@ -84,7 +84,7 @@ The top line shows the tabs, the state (`LIVE`, `PAUSED` or `NO DATA`), the grap
 | `1` | Overview | Four graphs, the analysis of the last 60 s, and the latest raw rows. From 110 columns wide, also the top processes by CPU. |
 | `2` | Raw | All `vmstat` columns, row by row, with an explanation of the selected column. Problem values are coloured. |
 | `3` | Processes | Top processes by CPU (100% = one core) and by memory. Live only. |
-| `4` | Events | Warnings and critical findings of the last 24 hours, newest first. `Enter` shows the graphs of that moment. |
+| `4` | Events | Warnings and critical findings of the last 24 hours, newest first. `Enter` shows the graphs of the worst minute of an event. |
 
 [↑ Back to TOC](#table-of-contents)
 
@@ -96,7 +96,7 @@ The top line shows the tabs, the state (`LIVE`, `PAUSED` or `NO DATA`), the grap
 | `+` (or `=`), `-` | Overview: longer or shorter time in the graphs (5m, 15m, 1h, 6h, 24h; starts at 15m) |
 | `←` `→` | Overview: move back or forward in time. Raw: choose a column |
 | `↑` `↓` `PgUp` `PgDn` | Raw: move through the samples. Events: choose an event |
-| `Enter` | Events: show the graphs of that moment |
+| `Enter` | Events: show the graphs of the event's worst minute |
 | `Space` | Pause, or continue live |
 | `l` | Back to live |
 | `t` | Dark (default) or light theme |
@@ -111,13 +111,13 @@ Time runs from left to right. The start and end times are below the graphs.
 
 | Graph | Shows |
 |-------|-------|
-| CPU | Stacked, in % of all cores: `user`, `sys` (kernel), `wait` (for disk). `stolen` and `guest` appear in the title only when they occur. |
+| CPU | Stacked, in % of all cores: `user`, `sys` (kernel), `wait` (for disk). `stolen` and `guest` appear in the title only when they occur. On narrow screens the title uses `us`, `sy`, `wa`, `st` and `gu`. |
 | Tasks | `want CPU` (`r`) and `blocked` (`b`) stacked. The dotted line is the number of cores. |
 | Memory | `programs` (total minus free, buff and cache) and `cache` (buff plus cache), against total memory. |
-| Disk/s | `read` and `write` in KiB per second. The `swap` line below shows swap traffic, which is also part of the disk numbers. |
+| Disk/s | `read` and `write` in KiB per second. The `swap` line exactly below the graph shows swap traffic, which is also part of the disk numbers. Its peak is written on the line only where it hides nothing. |
 
 - The values next to the names are those of the newest sample at the end of the graph.
-- Every column of a graph is an average, so short peaks are higher than drawn. Peaks are written in the title when there is room.
+- Every column of a graph is an average, so short peaks are higher than drawn. The CPU, Tasks and Disk/s titles show the peak when there is room; for Tasks it counts running and blocked tasks together. The Memory title shows the total memory.
 - A dot at the bottom of a graph means that nothing was recorded then.
 
 [↑ Back to TOC](#table-of-contents)
@@ -141,7 +141,7 @@ The signs are `✖` critical, `▲` warning, `i` good to know and `✓` looks od
 | Swap is used but quiet | Middle value of `swpd` 10 MiB or more, `si` and `so` 0 in all samples (ok) | Old data sits in swap and costs no speed now |
 | Unusually many task switches | `cs` at least 5 x your median and above 5000 per core. Info; warning if `sy` is 15% or more | Many short jobs, or threads waiting for each other |
 | Unusually many interrupts | `in` at least 5 x your median and above 3000 per core. Info; warning if `sy` is 15% or more | Often heavy network or disk traffic |
-| Memory use keeps rising | Steady rise over at least 15 minutes, of at least 5% of total and 200 MiB, still going on (info; warning if full within 60 minutes) | A program loads much data, or leaks memory |
+| Memory use keeps rising | Steady rise in the last 60 minutes (needs at least 15), of at least 5% of total and 200 MiB, still going on (info; warning if full within 60 minutes) | A program loads much data, or leaks memory |
 
 The medians for `cs` and `in` come from the last 24 hours and are used once there are 600 samples (about 10 minutes).
 
@@ -177,7 +177,8 @@ The database is `/data/vmstat.db` in the Podman volume `vmstatinfo-data`.
 | `host` | One row: cores, total memory, total swap, `updated_UTC` |
 
 - Times are stored in UTC, as milliseconds since 1970. The screen shows local time as `yyyy-MM-dd HH:mm:ss`.
-- Samples are kept for 7 days. Older ones are deleted when the recorder starts and then every hour.
+- Samples are kept for 7 days. Older ones are deleted when the recorder starts and then every hour. If nothing was recorded in the last day, the first time is 10 minutes after the start, in case the clock is still wrong.
+- Samples with a time in the future (the clock was ahead for a while) are not shown until that time comes.
 
 To keep a different number of days (1 to 365), change `VMSTATINFO_KEEP_DAYS` in `quadlet/vmstatinfo-recorder.container`, then run:
 
@@ -195,11 +196,11 @@ Run them from any directory. Each accepts `-h` or `--help`.
 | Script | Does |
 |--------|------|
 | `scripts/install.sh` | Checks prerequisites, builds the image, installs the Quadlet units in `~/.config/containers/systemd/` (or under `$XDG_CONFIG_HOME`), reloads systemd |
-| `scripts/build.sh` | Builds the image; tells you when the running recorder is older |
+| `scripts/build.sh` | Builds the image; tells you when the running recorder is older. With `--update` it fetches newer base images and builds without cache |
 | `scripts/start.sh` | Starts the recorder and waits until it has stored a sample. There is no URL or port |
 | `scripts/stop.sh` | Stops the recorder; recordings are kept |
 | `scripts/restart.sh` | Runs `stop.sh`, then `start.sh`. After changing code or units, run `install.sh` first |
-| `scripts/tui.sh` | Opens the screen; starts the recorder first if needed. Needs an installed tool and a real terminal |
+| `scripts/tui.sh` | Opens the screen; starts the recorder first if needed. If it cannot start but the volume exists, the screen opens anyway, after a note. Needs an installed tool and a real terminal |
 | `scripts/test.sh` | Builds the test image and runs the tests |
 | `scripts/uninstall.sh` | Stops the recorder, removes containers (also open screens), images and the project's CPU limits |
 | `scripts/common.sh` | Shared names and helpers for the other scripts; not run by itself |
@@ -217,7 +218,9 @@ scripts/uninstall.sh --purge --remove-quadlets
 
 It checks for leftovers at the end and exits with an error if it finds any. The shared `devwork.slice` stays.
 
-Builds and tests run under `devwork.slice`, limited to 80% of the CPU. `CPU_PERCENT=<1-80>` lowers the share of this project for a run of `build.sh`, `install.sh` or `test.sh`.
+Builds and tests run under `devwork.slice`, limited to 80% of the CPU. `CPU_PERCENT=<1-80>` lowers the share of this project for a run of `build.sh`, `install.sh` or `test.sh`. It cannot raise it: a value above 80 is refused.
+
+The scripts write their log times in UTC, as `yyyy-MM-dd HH:mm:ss UTC`, and so does the recorder.
 
 [↑ Back to TOC](#table-of-contents)
 
@@ -228,7 +231,7 @@ Both containers run rootless, without network, with all capabilities dropped, `n
 | Container | Extra |
 |-----------|-------|
 | Recorder | SELinux confinement stays on. Limited to 256 MB of memory and 64 processes |
-| TUI | Runs with `--pid=host` so that it can list your computer's processes. Podman then runs it **without SELinux confinement**. It can read process names and command lines. Its database connection is query-only, although the volume is mounted writable |
+| TUI | Limited to 512 MB of memory and 64 processes. Runs with `--pid=host` so that it can list your computer's processes. Podman then runs it **without SELinux separation**. It can read process names and command lines. Its database connection is query-only, although the volume is mounted writable |
 
 [↑ Back to TOC](#table-of-contents)
 
@@ -247,8 +250,10 @@ The tests run in a throwaway container without network. Options are passed to `n
 
 - Processes are not recorded. They are only shown live, not when paused or looking back.
 - "Available memory" is an estimate from `free + buff + cache`. It includes shared memory that cannot be freed.
+- Programs that are held back by their own CPU limit (e.g. a container or slice with a quota) do not count in `r` while they wait. They can be slow although the machine is healthy.
 - "Memory use keeps rising" is shown in the analysis for the moment on screen, but never listed in Events.
-- The screen needs at least 80x24, and a truecolor terminal for the intended colours.
+- In the analysis, processes with the same name are added up. Their memory is the sum of RSS, so shared memory is counted more than once: too high for e.g. browsers.
+- The screen needs at least 80x24 and 256 colours; a truecolor terminal shows the intended colours. `NO_COLOR` is not supported.
 
 [↑ Back to TOC](#table-of-contents)
 
@@ -257,7 +262,8 @@ The tests run in a throwaway container without network. Options are passed to `n
 | Problem | What to do |
 |---------|------------|
 | `NO DATA`, or "the recorder is not running" | Run `scripts/start.sh` |
-| The recorder does not start or stops | `journalctl --user-unit vmstatinfo-recorder.service` |
+| The recorder does not start or stops | `journalctl --user-unit vmstatinfo-recorder.service -o cat` |
+| The log says that the database is damaged | Nothing is needed: it is renamed to `vmstat.db.damaged` in the volume, and the recorder starts again with a new one. The old file stays until you remove it or another damaged one replaces it. `scripts/uninstall.sh --purge` deletes it too, with all data |
 | "not installed yet" or "the image is missing" | Run `scripts/install.sh` |
 | "Needs 80x24" | Make the terminal window larger |
 

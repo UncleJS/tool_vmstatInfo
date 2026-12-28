@@ -3,7 +3,7 @@
 
 // Drives the real program in a real terminal (tmux) with real key presses.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -83,7 +83,7 @@ for (const [width, height] of [[80, 24], [120, 40], [200, 60]] as const) {
     s = term.screen();
     show('overview', s);
     for (const word of ['CPU', 'Tasks', 'Memory', 'Disk/s', 'Analysis', 'swap', 'pause']) assert.ok(s.includes(word), `${word} in\n${s}`);
-    assert.equal(s.split('\n').filter((l) => l.trim()).length, height - blank(s), 'the last line is the key help');
+    whole(s, height);
 
     term.keys('+');
     show('1h', await term.until(/1h {2}\d{4}-/));
@@ -107,10 +107,15 @@ for (const [width, height] of [[80, 24], [120, 40], [200, 60]] as const) {
     show('raw, last column', s);
     assert.match(s, / gu *$/m);
     const lastRow = (x: string): string | undefined => x.split('\n').filter((l) => /^(\d{4}-\d\d-\d\d )?\d\d:\d\d:\d\d /.test(l)).at(-1);
-    const before = lastRow(s);
+    const secondsOf = (x: string): number => {
+      const [h, m, sec] = (/\d\d:\d\d:\d\d/.exec(lastRow(x) ?? '')?.[0] ?? '').split(':').map(Number) as [number, number, number];
+      return h * 3600 + m * 60 + sec;
+    };
+    const before = secondsOf(s);
     term.keys('PageUp');
     await sleep(400);
-    assert.notEqual(lastRow(term.screen()), before);
+    assert.equal((before - secondsOf(term.screen()) + 86_400) % 86_400, height - 8, 'one page back');
+    whole(term.screen(), height);
 
     term.keys('3');
     show('processes, paused', await term.until(/not recorded/));
@@ -136,8 +141,12 @@ for (const [width, height] of [[80, 24], [120, 40], [200, 60]] as const) {
 
 });
 
-function blank(s: string): number {
-  return s.replace(/\n$/, '').split('\n').filter((l) => !l.trim()).length;
+/** Nothing has scrolled or wrapped: the tabs are on the first line and the keys on the last. */
+function whole(s: string, height: number): void {
+  const lines = s.replace(/\n$/, '').split('\n');
+  assert.equal(lines.length, height);
+  assert.match(lines[0] ?? '', / 1 Overview .* 4 Events /);
+  assert.match(lines.at(-1) ?? '', /q quit/);
 }
 
 describe('states', { concurrency: true }, () => {
@@ -167,6 +176,49 @@ function formatIn(ms: number): string {
   // Johannesburg is UTC+2 all year; the test itself runs in UTC.
   return formatDateTime(ms + 2 * 3600_000);
 }
+
+test('keys that arrive together all count', async (t) => {
+  const dir = tempDir(t);
+  const db = join(dir, 'a.db');
+  history(db).store.close();
+  const term = new Terminal(t, dir, 120, 40, `VMSTATINFO_DB=${db} node ${CLI} tui`);
+  await term.until(/ 1 Overview /);
+  await sleep(1500);
+  term.keys('4', 'Down');
+  await term.until(/› .*wapping/);
+  term.keys('Up', 'Enter', '2');
+  await term.until(/PAUSED[^]*Running tasks/);
+  term.keys('l', '1', 'Tab', 'Tab');
+  await term.until(/Top by memory/);
+  term.keys('1', '+', '+', '+', '+', '+', '+');
+  await term.until(/24h {2}\d{4}-/);
+  term.keys('-', '-', '-', '-', '-', '-');
+  await term.until(/5m {2}\d{4}-/);
+  term.keys('Space', 'Left');
+  await term.until(/PAUSED/);
+  term.keys('Space');
+  await term.until(/NO DATA|LIVE/);
+  term.keys('t', 'q');
+  await term.until(/EXIT=0/);
+});
+
+test('strange process names do not break the screen', async (t) => {
+  const dir = tempDir(t);
+  const db = join(dir, 'a.db');
+  history(db).store.close();
+  const name = '\u{1f469}\u200d\u{1f469}\u200d\u{1f467}\u200d\u{1f466}\u202e 中文 \u001b[2J'.repeat(8);
+  const busy = spawn('sh', ['-c', 'while :; do :; done', name], { stdio: 'ignore' });
+  t.after(() => busy.kill('SIGKILL'));
+  const term = new Terminal(t, dir, 120, 40, `VMSTATINFO_DB=${db} node ${CLI} tui`);
+  await term.until(/while :; do/);
+  term.keys('3');
+  await term.until(/Top by memory[^]*while :; do/);
+  await sleep(2500);
+  whole(term.screen(), 40);
+  term.keys('1');
+  await sleep(500);
+  whole(term.screen(), 40);
+});
 
 test('without a database it waits, and without a terminal it says why', async (t) => {
   const dir = tempDir(t);

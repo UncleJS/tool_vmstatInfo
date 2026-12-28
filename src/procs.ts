@@ -39,22 +39,35 @@ export function parseStat(text: string): Raw | null {
   };
 }
 
-/** Control characters in a process name must not reach the terminal. */
+/**
+ * Control characters in a process name must not reach the terminal, nor invisible ones that
+ * reorder the text or join emoji: terminals do not agree on the width of those.
+ */
 export function printable(s: string): string {
-  return s.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim();
+  return s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').trim();
 }
 
 const TICKS_PER_SECOND = 100; // USER_HZ, fixed at 100 on every architecture Node supports
-const PAGE_KIB = 4;
+
+/** Memory pages are bigger than 4 KiB on some ARM machines. */
+function pageKiB(root: string): number {
+  try {
+    return Number(/^KernelPageSize:\s+(\d+) kB/m.exec(readFileSync(`${root}/self/smaps`, 'utf8'))?.[1] ?? 4);
+  } catch {
+    return 4;
+  }
+}
 
 /** Samples /proc; CPU use is the difference between two calls, so the first call returns 0 %. */
 export class ProcSampler {
   #last = new Map<number, { ticks: number; start: number }>();
   #lastAt = 0;
   #root: string;
+  #pageKiB: number;
 
   constructor(root = '/proc') {
     this.#root = root;
+    this.#pageKiB = pageKiB(root);
   }
 
   sample(now = performance.now()): Proc[] {
@@ -80,7 +93,7 @@ export class ProcSampler {
         command: '',
         state: raw.state,
         cpu: Math.max(0, cpu),
-        rssKiB: raw.rssPages * PAGE_KIB,
+        rssKiB: raw.rssPages * this.#pageKiB,
       });
     }
     this.#last = seen;
