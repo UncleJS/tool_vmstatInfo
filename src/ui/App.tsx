@@ -9,7 +9,7 @@ import { ProcSampler, type Proc } from '../procs.js';
 import { formatDateTime } from '../timefmt.js';
 import { COLUMNS } from '../types.js';
 import type { Row } from './chart.js';
-import { cut } from './format.js';
+import { cut, wrap } from './format.js';
 import { Line, Lines, padTo, ThemeContext } from './parts.js';
 import { EventScreen, HelpScreen, layout, Overview, ProcessScreen, RawScreen } from './screens.js';
 import { DARK, LIGHT, SIGN, type Theme } from './theme.js';
@@ -47,9 +47,11 @@ interface Ui {
 interface AppProps {
   model: Model;
   sampler: ProcSampler;
+  /** Why there is no new data, if that is known. */
+  problem: () => string;
 }
 
-export function App({ model, sampler }: AppProps): ReactNode {
+export function App({ model, sampler, problem }: AppProps): ReactNode {
   const { exit } = useApp();
   const { columns, rows } = useWindowSize();
   const [theme, setTheme] = useState<Theme>(DARK);
@@ -186,7 +188,10 @@ export function App({ model, sampler }: AppProps): ReactNode {
   const props = { snap, procs, withCommand, width: columns, height: bodyHeight };
   let body: ReactNode;
   if (help) body = <HelpScreen width={columns} height={bodyHeight} />;
-  else if (snap.state !== 'ok') body = <Lines rows={[[], [{ s: ` ${snap.message}` }]]} width={columns} height={bodyHeight} />;
+  else if (snap.state !== 'ok') {
+    const why = wrap(problem(), columns - 2).map((s): Row => [{ s: ` ${s}`, fg: t.status.critical }]);
+    body = <Lines rows={[[], [{ s: ` ${snap.message}` }], ...why]} width={columns} height={bodyHeight} />;
+  }
   else if (tab === 0) body = <Overview {...props} />;
   else if (tab === 1) body = <RawScreen {...props} column={COLUMNS[column] ?? 'r'} />;
   else if (tab === 2) body = <ProcessScreen {...props} />;

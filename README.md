@@ -6,6 +6,8 @@
 
 - [What it does](#what-it-does)
 - [Quick start](#quick-start)
+  - [Install on any machine](#install-on-any-machine)
+  - [With a recorder in the background](#with-a-recorder-in-the-background)
 - [The four tabs](#the-four-tabs)
 - [Keys](#keys)
 - [How to read the graphs](#how-to-read-the-graphs)
@@ -61,7 +63,81 @@ time     r b swpd    free buff    cache si so bi  bo   in   cs us sy id wa st gu
 
 ## Quick start
 
-You need Linux, rootless Podman with Quadlet, and a systemd user session. `vmstat` and Node.js are inside the image.
+There are two ways to use it. Each has its own recordings.
+
+### Install on any machine
+
+For 64-bit Linux on an Intel, AMD or ARM processor, from about RHEL 8, Debian 10 or Ubuntu 20.04 on. Alpine does not work. The machine needs no Podman, Node.js or `vmstat`, and no root.
+
+#### On this computer
+
+```bash
+sh "release/vmstatinfo-installer.sh"
+```
+
+Open a new terminal and type `vmstatinfo`. Press `q` to quit.
+
+#### On another machine, over the network
+
+The other machine must accept SSH logins. In these commands, replace `user` with your user name there and `192.168.1.50` with its address. On that machine, `whoami` shows the name and `hostname -I` the address.
+
+1. **On this computer**, copy the installer. Keep the quotes and everything after the `:`. Without the `:`, `scp` makes a copy on this computer and gives no error.
+
+   ```bash
+   scp "release/vmstatinfo-installer.sh" "user@192.168.1.50:vmstatinfo-installer.sh"
+   ```
+
+2. **On this computer**, check that it arrived. You should see one line with the file, about 94 MB.
+
+   ```bash
+   ssh "user@192.168.1.50" ls -lh "vmstatinfo-installer.sh"
+   ```
+
+3. **On this computer**, log in to the other machine:
+
+   ```bash
+   ssh "user@192.168.1.50"
+   ```
+
+4. **On the other machine**, install it without `sudo`, wait for `Done`, and log out:
+
+   ```bash
+   sh "vmstatinfo-installer.sh"
+   exit
+   ```
+
+5. **On this computer**, open the screen of the other machine. When you are logged in there, `vmstatinfo` is enough.
+
+   ```bash
+   ssh -t "user@192.168.1.50" "~/.local/bin/vmstatinfo"
+   ```
+
+#### On another machine, with a USB stick
+
+1. Copy `release/vmstatinfo-installer.sh` to the stick, and from the stick to your home folder on the other machine.
+2. In a terminal there, run `sh ~/vmstatinfo-installer.sh`.
+3. Open a new terminal and type `vmstatinfo`.
+
+#### Update and remove
+
+| To do | Command |
+|-------|---------|
+| Update | Copy a newer installer to the machine and run it in the same way |
+| Remove the program, keep the recordings | `sh "vmstatinfo-installer.sh" --uninstall` |
+| Remove the program and the recordings | `sh "vmstatinfo-installer.sh" --uninstall --purge` |
+
+#### Good to know
+
+- It installs in `~/.local/share/vmstatinfo`, with a link in `~/.local/bin`. If that folder is not in your `PATH`, the installer adds it to your shell's start file and tells you to open a new terminal.
+- It records while a screen is open, and nothing keeps running after `q`. `vmstatinfo record` records without a screen until you stop it.
+- The recordings are in `~/.local/state/vmstatinfo/`.
+- `scripts/package.sh` builds the installer. It needs Podman on an Intel or AMD machine.
+
+[↑ Back to TOC](#table-of-contents)
+
+### With a recorder in the background
+
+You need rootless Podman with Quadlet, and a systemd user session. `vmstat` and Node.js are inside the image.
 
 ```bash
 git clone git@github.com:UncleJS/tool_vmstatInfo.git
@@ -201,6 +277,7 @@ Run them from any directory. Each accepts `-h` or `--help`.
 | `scripts/stop.sh` | Stops the recorder; recordings are kept |
 | `scripts/restart.sh` | Runs `stop.sh`, then `start.sh`. After changing code or units, run `install.sh` first |
 | `scripts/tui.sh` | Opens the screen; starts the recorder first if needed. If it cannot start but the volume exists, the screen opens anyway, after a note. Needs an installed tool and a real terminal |
+| `scripts/package.sh` | Builds `release/vmstatinfo-installer.sh`, which installs the program on machines without Podman |
 | `scripts/test.sh` | Builds the test image and runs the tests |
 | `scripts/uninstall.sh` | Stops the recorder, removes containers (also open screens), images and the project's CPU limits |
 | `scripts/common.sh` | Shared names and helpers for the other scripts; not run by itself |
@@ -261,11 +338,17 @@ The tests run in a throwaway container without network. Options are passed to `n
 
 | Problem | What to do |
 |---------|------------|
-| `NO DATA`, or "the recorder is not running" | Run `scripts/start.sh` |
+| `NO DATA`, or "the recorder is not running" | With the background recorder: run `scripts/start.sh`. With the installed program: the reason is on the screen |
 | The recorder does not start or stops | `journalctl --user-unit vmstatinfo-recorder.service -o cat` |
 | The log says that the database is damaged | Nothing is needed: it is renamed to `vmstat.db.damaged` in the volume, and the recorder starts again with a new one. The old file stays until you remove it or another damaged one replaces it. `scripts/uninstall.sh --purge` deletes it too, with all data |
 | "not installed yet" or "the image is missing" | Run `scripts/install.sh` |
 | "Needs 80x24" | Make the terminal window larger |
+| `vmstatinfo: command not found` | Open a new terminal, or run `~/.local/bin/vmstatinfo` |
+| `scp` gives no error, but the file is not on the other machine | The `:` after the address was missing. Delete the copy on this computer (its name is the address) and use the command in [Install on any machine](#install-on-any-machine) |
+| `Connection refused` or `No route to host` | SSH is off or blocked on that machine, or the address is wrong. Check the address, or use a USB stick |
+| `Permission denied` from `scp` or `ssh` | The user name or password is wrong, or that machine only accepts SSH keys |
+| "this needs 64-bit Linux" | That machine is not supported |
+| "this file is damaged or the disk is full" | Copy the installer again, or free 400 MB |
 
 [↑ Back to TOC](#table-of-contents)
 

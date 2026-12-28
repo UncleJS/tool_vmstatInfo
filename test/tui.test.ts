@@ -4,6 +4,7 @@
 // Drives the real program in a real terminal (tmux) with real key presses.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -218,6 +219,39 @@ test('strange process names do not break the screen', async (t) => {
   term.keys('1');
   await sleep(500);
   whole(term.screen(), 40);
+});
+
+test('the program alone records while a screen is open, once, and leaves nothing running', async (t) => {
+  const dir = tempDir(t);
+  const start = `env -u VMSTATINFO_DB XDG_STATE_HOME=${dir} node ${CLI}`;
+  const recorders = (): number => Number(execFileSync('sh', ['-c',
+    `cat /proc/[0-9]*/environ 2>/dev/null | tr '\\0' '\\n' | grep -c '^XDG_STATE_HOME=${dir}$' || true`], { encoding: 'utf8' }));
+  const rows = (): number[] => {
+    const r = Store.openReader(join(dir, 'vmstatinfo', 'vmstat.db'));
+    const times = r.samples(0, Date.now()).map((s) => s.t);
+    r.close();
+    return times;
+  };
+  mkdirSync(join(dir, 'one'));
+  mkdirSync(join(dir, 'two'));
+  const one = new Terminal(t, join(dir, 'one'), 80, 24, start);
+  await one.until(/● LIVE/);
+  const two = new Terminal(t, join(dir, 'two'), 80, 24, start);
+  await two.until(/● LIVE/);
+  await sleep(3000);
+  one.keys('q');
+  await one.until(/EXIT=0/);
+  assert.doesNotMatch(one.screen(), /problem/);
+  const before = rows();
+  assert.ok(before.length >= 3);
+  assert.ok(before.slice(1).every((x, i) => x - (before[i] ?? 0) > 500), 'one recorder at a time');
+  await sleep(4000);
+  assert.ok(rows().length > before.length, 'the other screen goes on recording');
+  assert.ok(recorders() > 0);
+  two.keys('q');
+  await two.until(/EXIT=0/);
+  await sleep(300);
+  assert.equal(recorders(), 0, 'nothing is left');
 });
 
 test('without a database it waits, and without a terminal it says why', async (t) => {

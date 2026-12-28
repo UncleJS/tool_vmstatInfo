@@ -16,6 +16,7 @@ cd "$REPO_ROOT"
 PROJECT="vmstatinfo"
 IMAGE="localhost/${PROJECT}:latest"
 TEST_IMAGE="localhost/${PROJECT}-test:latest"
+PACKAGE_IMAGE="localhost/${PROJECT}-package:latest"
 CONTAINER="${PROJECT}-recorder"
 SERVICE="${CONTAINER}.service"
 TUI_CONTAINER="${PROJECT}-tui"
@@ -28,7 +29,7 @@ QUADLET_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd"
 SLICE="devwork-${PROJECT}.slice"
 BUILD_SLICE="devwork-${PROJECT}-build.slice"
 TEST_SLICE="devwork-${PROJECT}-test.slice"
-BASE_IMAGES=("docker.io/library/node:26-trixie-slim")
+BASE_IMAGES=("docker.io/library/node:26-trixie-slim" "docker.io/rockylinux/rockylinux:8")
 
 log() { printf '%s  %s\n' "$(date -u '+%Y-%m-%d %H:%M:%S UTC')" "$*"; }
 die() { log "ERROR: $*" >&2; exit 1; }

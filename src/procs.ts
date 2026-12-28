@@ -50,7 +50,7 @@ export function printable(s: string): string {
 const TICKS_PER_SECOND = 100; // USER_HZ, fixed at 100 on every architecture Node supports
 
 /** Memory pages are bigger than 4 KiB on some ARM machines. */
-function pageKiB(root: string): number {
+export function pageKiB(root: string): number {
   try {
     return Number(/^KernelPageSize:\s+(\d+) kB/m.exec(readFileSync(`${root}/self/smaps`, 'utf8'))?.[1] ?? 4);
   } catch {
