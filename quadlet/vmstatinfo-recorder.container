@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 UncleJS
+[Unit]
+Description=vmstatInfo recorder
+# No start limit: after a problem at boot it keeps trying.
+StartLimitIntervalSec=0
+
+[Container]
+ContainerName=vmstatinfo-recorder
+Image=localhost/vmstatinfo:latest
+Pull=never
+Label=project=vmstatinfo
+Exec=record
+Environment=VMSTATINFO_KEEP_DAYS=7
+Volume=vmstatinfo-data.volume:/data
+Network=none
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+RunInit=true
+Memory=256m
+PidsLimit=64
+
+[Service]
+# Skip, instead of trying for ever, when the image was removed (uninstall keeps the unit files).
+# Any other podman error counts as a failure and is retried.
+ExecCondition=/bin/sh -c 'podman image exists localhost/vmstatinfo:latest; case $$? in 0) ;; 1) exit 1 ;; *) exit 255 ;; esac'
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
